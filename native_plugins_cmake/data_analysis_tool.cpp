@@ -100,11 +100,12 @@ int FindStats(const float* dataPtr, int64_t numberElements, float* maxResult, fl
     float minVal = numeric_limits<float>::max();
     double sum = 0;
     double squareSum = 0;
+    int64_t validCount = 0;
     #pragma omp parallel
     {
         float currentMax = -numeric_limits<float>::max();
         float currentMin = numeric_limits<float>::max();
-        #pragma omp for reduction(+:sum) reduction(+:squareSum)
+        #pragma omp for reduction(+:sum) reduction(+:squareSum) reduction(+:validCount)
         for (int64_t i = 0; i < numberElements; i++)
         {
             double val = dataPtr[i];
@@ -112,6 +113,7 @@ int FindStats(const float* dataPtr, int64_t numberElements, float* maxResult, fl
             {
                 sum += val;
                 squareSum += val * val;
+                validCount++;
                 currentMax = fmax(currentMax, val);
                 currentMin = fmin(currentMin, val);
             }
@@ -121,10 +123,22 @@ int FindStats(const float* dataPtr, int64_t numberElements, float* maxResult, fl
             maxVal = fmax(currentMax, maxVal);
             minVal = fmin(currentMin, minVal);
         }
-        *maxResult = maxVal;
-        *minResult = minVal;
-        *meanResult = sum / numberElements;
-        *stdDevResult = sqrt((numberElements * squareSum - sum * sum) / (numberElements * (numberElements - 1)));
+    }
+    *maxResult = maxVal;
+    *minResult = minVal;
+    if (validCount == 0)
+    {
+        *meanResult = numeric_limits<float>::quiet_NaN();
+        *stdDevResult = numeric_limits<float>::quiet_NaN();
+    }
+    else
+    {
+        // NaNs are excluded from the sums, so the denominators must use the
+        // non-NaN count rather than the total number of elements.
+        *meanResult = sum / validCount;
+        *stdDevResult = validCount > 1
+            ? sqrt((validCount * squareSum - sum * sum) / (validCount * (validCount - 1)))
+            : 0;
     }
     return EXIT_SUCCESS;
 }
